@@ -10,6 +10,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import android.os.Process
 import android.os.UserHandle
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -28,7 +29,7 @@ class PermissionActivity : AppCompatActivity() {
         binding = ActivityPermissionBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val userId = UserHandle.getUserHandleForUid(this.taskId).toString().filter {
+        val userId = UserHandle.getUserHandleForUid(Process.myUid()).toString().filter {
             it.isDigit()
         }
 

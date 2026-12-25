@@ -26,13 +26,31 @@ class MainActivity : AppCompatActivity() {
         preferences = binding.preferences
 
         /* If we are missing a permission, lock the user in the permission activity */
-        if (!PermissionUtils.isPermissionsGranted(this, android.Manifest.permission.WRITE_SECURE_SETTINGS))
+        if (!hasWriteSecureSettings()) {
             goToPermissionActivity()
+            return
+        }
 
-        supportFragmentManager
-            .beginTransaction()
-            .replace(R.id.preferences, MainPreferenceFragment())
-            .commit()
+        ensurePreferenceFragmentLoaded()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (hasWriteSecureSettings()) {
+            ensurePreferenceFragmentLoaded()
+        }
+    }
+
+    private fun hasWriteSecureSettings(): Boolean =
+        PermissionUtils.isPermissionsGranted(this, android.Manifest.permission.WRITE_SECURE_SETTINGS)
+
+    private fun ensurePreferenceFragmentLoaded() {
+        if (supportFragmentManager.findFragmentById(R.id.preferences) == null) {
+            supportFragmentManager
+                .beginTransaction()
+                .replace(R.id.preferences, MainPreferenceFragment())
+                .commit()
+        }
     }
 
     private fun goToPermissionActivity() {

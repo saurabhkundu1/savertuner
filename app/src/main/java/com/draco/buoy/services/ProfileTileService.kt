@@ -5,6 +5,7 @@
  */
 package com.draco.buoy.services
 
+import android.Manifest
 import android.content.SharedPreferences
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -12,6 +13,7 @@ import androidx.preference.PreferenceManager
 import com.draco.buoy.repositories.profiles.Profile
 import com.draco.buoy.repositories.profiles.ProfileManager
 import com.draco.buoy.utils.BatterySaverManager
+import com.draco.buoy.utils.PermissionUtils
 
 open class ProfileTileService : TileService() {
     open val profile = Profile.DEFAULT
@@ -42,15 +44,24 @@ open class ProfileTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        ProfileManager(this).current = profile
+        try {
+            ProfileManager(this).current = profile
+        } catch (_: SecurityException) {
+            // WRITE_SECURE_SETTINGS not granted or revoked
+        }
+        updateTile()
     }
 
     private fun updateTile() {
-        if (ProfileManager(this).current == profile) {
-            qsTile.state = Tile.STATE_ACTIVE
-        } else {
-            qsTile.state = Tile.STATE_INACTIVE
+        val tile = qsTile ?: return
+        tile.state = when {
+            !PermissionUtils.isPermissionsGranted(this, Manifest.permission.WRITE_SECURE_SETTINGS) ->
+                Tile.STATE_UNAVAILABLE
+            ProfileManager(this).current == profile ->
+                Tile.STATE_ACTIVE
+            else ->
+                Tile.STATE_INACTIVE
         }
-        qsTile.updateTile()
+        tile.updateTile()
     }
 }

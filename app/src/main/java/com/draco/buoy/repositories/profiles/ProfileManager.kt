@@ -6,6 +6,7 @@
 package com.draco.buoy.repositories.profiles
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.draco.buoy.models.BatterySaverConstantsConfig
 import com.draco.buoy.utils.BatterySaverManager
@@ -57,7 +58,6 @@ class ProfileManager(context: Context) {
     var current: Profile
         get() = prefs.getString(CURRENT_PROFILE, null)?.let { Profile.valueOf(it) } ?: Profile.DEFAULT
         set(value) {
-            prefs.edit().putString(CURRENT_PROFILE, value.toString()).apply()
             batterySaverManager.apply(
                 when (value) {
                     Profile.LIGHT -> light!!
@@ -68,6 +68,7 @@ class ProfileManager(context: Context) {
                 },
                 saveProfilePref = false
             )
+            prefs.edit { putString(CURRENT_PROFILE, value.toString()) }
         }
 
     fun setConfig(config: BatterySaverConstantsConfig?) {

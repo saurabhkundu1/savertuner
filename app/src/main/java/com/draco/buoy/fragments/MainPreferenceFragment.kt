@@ -12,12 +12,15 @@ import android.os.Bundle
 import androidx.preference.*
 import com.draco.buoy.R
 import com.draco.buoy.models.BatterySaverConstantsConfig
+import com.draco.buoy.repositories.constants.PowerManagerLocationModes
 import com.draco.buoy.repositories.profiles.Profile
 import com.draco.buoy.repositories.profiles.ProfileManager
 import com.draco.buoy.utils.BatterySaverManager
+import com.draco.buoy.views.PermissionActivity
 import com.google.android.material.snackbar.Snackbar
 
 class MainPreferenceFragment : PreferenceFragmentCompat(), SharedPreferences.OnSharedPreferenceChangeListener {
+    private var isRefreshing = false
     private lateinit var batterySaverManager: BatterySaverManager
     private lateinit var profileManager: ProfileManager
 
@@ -108,51 +111,60 @@ class MainPreferenceFragment : PreferenceFragmentCompat(), SharedPreferences.OnS
         /* On import text changed, apply the new configuration */
         findPreference<EditTextPreference>(getString(R.string.pref_key_import))?.let {
             it.setOnPreferenceChangeListener { _, newValue ->
-                batterySaverManager.apply(BatterySaverConstantsConfig().apply { import(newValue as String) })
-                refreshSettings()
-                return@setOnPreferenceChangeListener true
+                try {
+                    batterySaverManager.apply(BatterySaverConstantsConfig().apply { import(newValue as String) })
+                    refreshSettings()
+                    true
+                } catch (_: SecurityException) {
+                    handleMissingPermission()
+                    false
+                }
             }
         }
     }
 
     override fun onPreferenceTreeClick(preference: Preference): Boolean {
-        when (preference.key) {
-            getString(R.string.pref_profile_key_default) -> {
-                profileManager.current = Profile.DEFAULT
-                Snackbar.make(requireView(), getString(R.string.snackbar_reset), Snackbar.LENGTH_SHORT).show()
-                refreshSettings()
-            }
-            getString(R.string.pref_profile_key_light) -> {
-                profileManager.current = Profile.LIGHT
-                Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
-                refreshSettings()
-            }
-            getString(R.string.pref_profile_key_moderate) -> {
-                profileManager.current = Profile.MODERATE
-                Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
-                refreshSettings()
-            }
-            getString(R.string.pref_profile_key_high) -> {
-                profileManager.current = Profile.HIGH
-                Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
-                refreshSettings()
-            }
-            getString(R.string.pref_profile_key_extreme) -> {
-                profileManager.current = Profile.EXTREME
-                Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
-                refreshSettings()
-            }
+        try {
+            when (preference.key) {
+                getString(R.string.pref_profile_key_default) -> {
+                    profileManager.current = Profile.DEFAULT
+                    Snackbar.make(requireView(), getString(R.string.snackbar_reset), Snackbar.LENGTH_SHORT).show()
+                    refreshSettings()
+                }
+                getString(R.string.pref_profile_key_light) -> {
+                    profileManager.current = Profile.LIGHT
+                    Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
+                    refreshSettings()
+                }
+                getString(R.string.pref_profile_key_moderate) -> {
+                    profileManager.current = Profile.MODERATE
+                    Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
+                    refreshSettings()
+                }
+                getString(R.string.pref_profile_key_high) -> {
+                    profileManager.current = Profile.HIGH
+                    Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
+                    refreshSettings()
+                }
+                getString(R.string.pref_profile_key_extreme) -> {
+                    profileManager.current = Profile.EXTREME
+                    Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
+                    refreshSettings()
+                }
 
-            getString(R.string.pref_key_export) -> exportSettings()
-            getString(R.string.pref_key_import) -> (preference as EditTextPreference).text = batterySaverManager.getConstantsString()
-            getString(R.string.pref_config_key_restore) -> {
-                profileManager.restore()
-                Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
-                refreshSettings()
-            }
+                getString(R.string.pref_key_export) -> exportSettings()
+                getString(R.string.pref_key_import) -> (preference as EditTextPreference).text = batterySaverManager.getConstantsString()
+                getString(R.string.pref_config_key_restore) -> {
+                    profileManager.restore()
+                    Snackbar.make(requireView(), getString(R.string.snackbar_applied), Snackbar.LENGTH_SHORT).show()
+                    refreshSettings()
+                }
 
-            getString(R.string.pref_source_key) -> openURL(getString(R.string.source_url))
-            else -> return super.onPreferenceTreeClick(preference)
+                getString(R.string.pref_source_key) -> openURL(getString(R.string.source_url))
+                else -> return super.onPreferenceTreeClick(preference)
+            }
+        } catch (_: SecurityException) {
+            handleMissingPermission()
         }
         return true
     }
@@ -190,64 +202,69 @@ class MainPreferenceFragment : PreferenceFragmentCompat(), SharedPreferences.OnS
      * Update the UI to show the new constants
      */
     private fun refreshSettings() {
-        /* Take existing constants and apply to the default config as overrides */
-        val currentProfileString = batterySaverManager.getConstantsString()
-        val currentProfile = BatterySaverConstantsConfig().also {
-            if (currentProfileString != null)
-                it.import(currentProfileString)
+        isRefreshing = true
+        try {
+            /* Take existing constants and apply to the default config as overrides */
+            val currentProfileString = batterySaverManager.getConstantsString()
+            val currentProfile = BatterySaverConstantsConfig().also {
+                if (currentProfileString != null)
+                    it.import(currentProfileString)
+            }
+
+            val profile = context?.let { ProfileManager(it).current } ?: Profile.DEFAULT
+            profileDefault.isChecked = profile == Profile.DEFAULT
+            profileLight.isChecked = profile == Profile.LIGHT
+            profileModerate.isChecked = profile == Profile.MODERATE
+            profileHigh.isChecked = profile == Profile.HIGH
+            profileExtreme.isChecked = profile == Profile.EXTREME
+
+            listOf(
+                export,
+                import,
+                advertiseIsEnabled,
+                dataSaverEnabled,
+                enableNightMode,
+                launchBoostEnabled,
+                vibrationEnabled,
+                animationEnabled,
+                soundTriggerEnabled,
+                fullBackupDeferred,
+                keyValueBackupDeferred,
+                fireWallEnabled,
+                gpsMode,
+                adjustBrightnessEnabled,
+                adjustBrightnessFactor,
+                forceAllAppsStandby,
+                forceBackgroundCheck,
+                optionalSensorsEnabled,
+                aodEnabled,
+                quickDozeEnabled,
+                restore
+            ).forEach {
+                it.isEnabled = profile != Profile.DEFAULT
+            }
+
+            advertiseIsEnabled.isChecked = currentProfile.advertiseIsEnabled
+            dataSaverEnabled.isChecked = !currentProfile.dataSaverDisabled
+            enableNightMode.isChecked = currentProfile.enableNightMode
+            launchBoostEnabled.isChecked = !currentProfile.launchBoostDisabled
+            vibrationEnabled.isChecked = !currentProfile.vibrationDisabled
+            animationEnabled.isChecked = !currentProfile.animationDisabled
+            soundTriggerEnabled.isChecked = !currentProfile.soundTriggerDisabled
+            fullBackupDeferred.isChecked = currentProfile.fullBackupDeferred
+            keyValueBackupDeferred.isChecked = currentProfile.keyValueBackupDeferred
+            fireWallEnabled.isChecked = !currentProfile.fireWallDisabled
+            gpsMode.value = currentProfile.gpsMode.toString()
+            adjustBrightnessEnabled.isChecked = !currentProfile.adjustBrightnessDisabled
+            adjustBrightnessFactor.value = (currentProfile.adjustBrightnessFactor * 100).toInt()
+            forceAllAppsStandby.isChecked = currentProfile.forceAllAppsStandby
+            forceBackgroundCheck.isChecked = currentProfile.forceBackgroundCheck
+            optionalSensorsEnabled.isChecked = !currentProfile.optionalSensorsDisabled
+            aodEnabled.isChecked = !currentProfile.aodDisabled
+            quickDozeEnabled.isChecked = currentProfile.quickDozeEnabled
+        } finally {
+            isRefreshing = false
         }
-
-        val profile = context?.let { ProfileManager(it).current } ?: Profile.DEFAULT
-        profileDefault.isChecked = profile == Profile.DEFAULT
-        profileLight.isChecked = profile == Profile.LIGHT
-        profileModerate.isChecked = profile == Profile.MODERATE
-        profileHigh.isChecked = profile == Profile.HIGH
-        profileExtreme.isChecked = profile == Profile.EXTREME
-
-        listOf(
-            export,
-            import,
-            advertiseIsEnabled,
-            dataSaverEnabled,
-            enableNightMode,
-            launchBoostEnabled,
-            vibrationEnabled,
-            animationEnabled,
-            soundTriggerEnabled,
-            fullBackupDeferred,
-            keyValueBackupDeferred,
-            fireWallEnabled,
-            gpsMode,
-            adjustBrightnessEnabled,
-            adjustBrightnessFactor,
-            forceAllAppsStandby,
-            forceBackgroundCheck,
-            optionalSensorsEnabled,
-            aodEnabled,
-            quickDozeEnabled,
-            restore
-        ).forEach {
-            it.isEnabled = profile != Profile.DEFAULT
-        }
-
-        advertiseIsEnabled.isChecked = currentProfile.advertiseIsEnabled
-        dataSaverEnabled.isChecked = !currentProfile.dataSaverDisabled
-        enableNightMode.isChecked = currentProfile.enableNightMode
-        launchBoostEnabled.isChecked = !currentProfile.launchBoostDisabled
-        vibrationEnabled.isChecked = !currentProfile.vibrationDisabled
-        animationEnabled.isChecked = !currentProfile.animationDisabled
-        soundTriggerEnabled.isChecked = !currentProfile.soundTriggerDisabled
-        fullBackupDeferred.isChecked = currentProfile.fullBackupDeferred
-        keyValueBackupDeferred.isChecked = currentProfile.keyValueBackupDeferred
-        fireWallEnabled.isChecked = !currentProfile.fireWallDisabled
-        gpsMode.value = currentProfile.gpsMode.toString()
-        adjustBrightnessEnabled.isChecked = !currentProfile.adjustBrightnessDisabled
-        adjustBrightnessFactor.value = (currentProfile.adjustBrightnessFactor * 100).toInt()
-        forceAllAppsStandby.isChecked = currentProfile.forceAllAppsStandby
-        forceBackgroundCheck.isChecked = currentProfile.forceBackgroundCheck
-        optionalSensorsEnabled.isChecked = !currentProfile.optionalSensorsDisabled
-        aodEnabled.isChecked = !currentProfile.aodDisabled
-        quickDozeEnabled.isChecked = currentProfile.quickDozeEnabled
     }
 
     /**
@@ -266,7 +283,7 @@ class MainPreferenceFragment : PreferenceFragmentCompat(), SharedPreferences.OnS
             fullBackupDeferred.isChecked,
             keyValueBackupDeferred.isChecked,
             !fireWallEnabled.isChecked,
-            gpsMode.value.toInt(),
+            gpsMode.value?.toIntOrNull() ?: PowerManagerLocationModes.ALL_DISABLED_SCREEN_OFF,
             !adjustBrightnessEnabled.isChecked,
             adjustBrightnessFactor.value / 100f,
             forceAllAppsStandby.isChecked,
@@ -277,10 +294,17 @@ class MainPreferenceFragment : PreferenceFragmentCompat(), SharedPreferences.OnS
         )
         try {
             batterySaverManager.apply(config)
+        } catch (_: SecurityException) {
+            handleMissingPermission()
         } catch (e: Exception) {
             e.printStackTrace()
             Snackbar.make(requireView(), getString(R.string.snackbar_failed_to_apply), Snackbar.LENGTH_SHORT).show()
         }
+    }
+
+    private fun handleMissingPermission() {
+        val ctx = context ?: return
+        startActivity(Intent(ctx, PermissionActivity::class.java))
     }
 
     /**
@@ -300,7 +324,7 @@ class MainPreferenceFragment : PreferenceFragmentCompat(), SharedPreferences.OnS
      * When settings are changed, apply the new config
      */
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        key?.startsWith(ProfileManager.PREF_PREFIX) == true && return
+        if (isRefreshing || key?.startsWith(ProfileManager.PREF_PREFIX) == true) return
         applySettings()
     }
 }
